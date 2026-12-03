@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.siaomusica62.racketstrings.JobsViewModel
 import io.github.siaomusica62.racketstrings.data.StringJob
@@ -55,6 +56,7 @@ import java.time.LocalDate
 @Composable
 fun ListScreen(
     jobs: List<StringJob>,
+    racketImages: Map<String, String>,
     vm: JobsViewModel,
     onAdd: () -> Unit,
     onOpen: (StringJob) -> Unit,
@@ -165,7 +167,7 @@ fun ListScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(shown, key = { it.id }) { job ->
-                        JobCard(job, onClick = { onOpen(job) })
+                        JobCard(job, racketImages[job.racket], onClick = { onOpen(job) })
                     }
                 }
             }
@@ -205,54 +207,63 @@ fun ListScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JobCard(job: StringJob, onClick: () -> Unit) {
+private fun JobCard(job: StringJob, imageFile: String?, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RacketThumb(name = job.racket, imageFile = imageFile, size = 64.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     job.racket,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(formatDate(job.strungDate), style = MaterialTheme.typography.bodyMedium)
-            }
-            Text("メイン:${stringLine(job.mainString, job.mainGauge, job.mainTension)}")
-            val crossSame = job.crossString.isBlank()
-            Text(
-                "クロス:" + if (crossSame) {
-                    "同じ" + job.crossTension?.let { " / ${formatTension(it)} lbs" }.orEmpty()
-                } else {
-                    stringLine(job.crossString, job.crossGauge, job.crossTension)
-                }
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (job.rating > 0) {
-                    Text(
-                        "★".repeat(job.rating) + "☆".repeat(5 - job.rating),
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Text("", Modifier.weight(1f))
-                }
-                Text(usageText(job), style = MaterialTheme.typography.bodySmall)
-            }
-            if (job.notes.isNotBlank()) {
                 Text(
-                    job.notes,
-                    style = MaterialTheme.typography.bodySmall,
+                    gutNames(job),
+                    style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subLine(job),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-private fun stringLine(name: String, gauge: String, tension: Double?): String = buildString {
-    append(name)
-    if (gauge.isNotBlank()) append(" $gauge")
-    if (tension != null) append(" / ${formatTension(tension)} lbs")
+/** 単張りならガット名だけ、ハイブリッドなら「メイン / クロス」 */
+private fun gutNames(job: StringJob): String =
+    if (job.crossString.isBlank() || job.crossString == job.mainString) {
+        job.mainString
+    } else {
+        "${job.mainString} / ${job.crossString}"
+    }
+
+/** 張った日・テンション・評価・使用日数をまとめた補足行 */
+private fun subLine(job: StringJob): String {
+    val parts = mutableListOf(formatDate(job.strungDate))
+    val main = job.mainTension
+    val cross = job.crossTension
+    if (main != null) {
+        parts += if (cross != null && cross != main) {
+            "${formatTension(main)}/${formatTension(cross)} lbs"
+        } else {
+            "${formatTension(main)} lbs"
+        }
+    }
+    if (job.rating > 0) parts += "★".repeat(job.rating)
+    parts += usageText(job)
+    return parts.joinToString(" · ")
 }
 
 private fun usageText(job: StringJob): String {
@@ -260,6 +271,6 @@ private fun usageText(job: StringJob): String {
     return if (end != null) {
         "${end - job.strungDate}日で交換"
     } else {
-        "使用中(${todayEpochDay() - job.strungDate}日目)"
+        "使用${todayEpochDay() - job.strungDate}日目"
     }
 }
