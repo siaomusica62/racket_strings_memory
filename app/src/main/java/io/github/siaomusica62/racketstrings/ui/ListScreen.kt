@@ -1,0 +1,265 @@
+package io.github.siaomusica62.racketstrings.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.siaomusica62.racketstrings.JobsViewModel
+import io.github.siaomusica62.racketstrings.data.StringJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ListScreen(
+    jobs: List<StringJob>,
+    vm: JobsViewModel,
+    onAdd: () -> Unit,
+    onOpen: (StringJob) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var menuOpen by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = runCatching {
+                val text = vm.exportJson()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("ファイルを開けませんでした")
+                }
+            }.fold(
+                onSuccess = { "バックアップを保存しました" },
+                onFailure = { "保存に失敗しました: ${it.message}" },
+            )
+            snackbar.showSnackbar(message)
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> pendingImport = uri }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("ガット張り記録") },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "メニュー")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("バックアップを保存") },
+                                onClick = {
+                                    menuOpen = false
+                                    exportLauncher.launch("gut-records-${LocalDate.now()}.json")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("バックアップから復元") },
+                                onClick = {
+                                    menuOpen = false
+                                    importLauncher.launch(arrayOf("application/json", "*/*"))
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = onAdd) {
+                Icon(Icons.Filled.Add, contentDescription = "記録を追加")
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        val rackets = jobs.map { it.racket }.distinct()
+        val shown = if (filter == null) jobs else jobs.filter { it.racket == filter }
+
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (rackets.size > 1) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = filter == null,
+                            onClick = { filter = null },
+                            label = { Text("すべて") },
+                        )
+                    }
+                    items(rackets) { r ->
+                        FilterChip(
+                            selected = filter == r,
+                            onClick = { filter = if (filter == r) null else r },
+                            label = { Text(r) },
+                        )
+                    }
+                }
+            }
+
+            if (shown.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "まだ記録がありません。\n右下の ＋ から追加できます。",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(shown, key = { it.id }) { job ->
+                        JobCard(job, onClick = { onOpen(job) })
+                    }
+                }
+            }
+        }
+    }
+
+    pendingImport?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("バックアップから復元") },
+            text = { Text("今ある記録はすべて、バックアップの内容に置き換わります。よろしいですか？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    scope.launch {
+                        val message = runCatching {
+                            val text = withContext(Dispatchers.IO) {
+                                context.contentResolver.openInputStream(uri)?.use {
+                                    it.readBytes().toString(Charsets.UTF_8)
+                                } ?: error("ファイルを開けませんでした")
+                            }
+                            vm.importJson(text)
+                        }.fold(
+                            onSuccess = { "${it}件の記録を復元しました" },
+                            onFailure = { "復元に失敗しました(ファイルの形式を確認してください)" },
+                        )
+                        snackbar.showSnackbar(message)
+                    }
+                }) { Text("復元する") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) { Text("キャンセル") }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JobCard(job: StringJob, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    job.racket,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(formatDate(job.strungDate), style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("メイン:${stringLine(job.mainString, job.mainGauge, job.mainTension)}")
+            val crossSame = job.crossString.isBlank()
+            Text(
+                "クロス:" + if (crossSame) {
+                    "同じ" + job.crossTension?.let { " / ${formatTension(it)} lbs" }.orEmpty()
+                } else {
+                    stringLine(job.crossString, job.crossGauge, job.crossTension)
+                }
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (job.rating > 0) {
+                    Text(
+                        "★".repeat(job.rating) + "☆".repeat(5 - job.rating),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Text("", Modifier.weight(1f))
+                }
+                Text(usageText(job), style = MaterialTheme.typography.bodySmall)
+            }
+            if (job.notes.isNotBlank()) {
+                Text(
+                    job.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+private fun stringLine(name: String, gauge: String, tension: Double?): String = buildString {
+    append(name)
+    if (gauge.isNotBlank()) append(" $gauge")
+    if (tension != null) append(" / ${formatTension(tension)} lbs")
+}
+
+private fun usageText(job: StringJob): String {
+    val end = job.endDate
+    return if (end != null) {
+        "${end - job.strungDate}日で交換"
+    } else {
+        "使用中(${todayEpochDay() - job.strungDate}日目)"
+    }
+}
