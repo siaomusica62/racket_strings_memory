@@ -1,0 +1,2 @@
+# racket_strings_memory
+ラケットとガットの記録をするようのアプリを作る
