@@ -16,8 +16,11 @@ android {
         applicationId = "io.github.siaomusica62.racketstrings"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.2.0"
+        // versionCode はビルド番号。上書き更新のため、ビルドごとに必ず増える
+        val buildNumber = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionCode = buildNumber
+        // 例: 0.2.15(機能の区切りで先頭の 0.2 を上げる)
+        versionName = "0.2.$buildNumber"
     }
 
     signingConfigs {
