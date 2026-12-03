@@ -20,7 +20,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # このリポジトリは SHA-256 形式のため、actions/checkout ではなく git clone で取得する
+      # (git clone は形式を自動判別する)
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" \
+            clone --depth 1 --branch "$GITHUB_REF_NAME" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          git log -1 --format='%H %s'
 
       - uses: actions/setup-java@v4
         with:
