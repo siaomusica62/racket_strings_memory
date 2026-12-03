@@ -1,6 +1,16 @@
 package io.github.siaomusica62.racketstrings.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -53,7 +63,9 @@ fun EditScreen(
     existing: StringJob?,
     template: StringJob?,
     allJobs: List<StringJob>,
-    onSave: (StringJob) -> Unit,
+    racketImages: Map<String, String>,
+    onPickImage: suspend (Uri) -> String,
+    onSave: (job: StringJob, newImageFile: String?) -> Unit,
     onDelete: (StringJob) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -75,7 +87,32 @@ fun EditScreen(
     var rating by rememberSaveable(key) { mutableIntStateOf(existing?.rating ?: 0) }
     var notes by rememberSaveable(key) { mutableStateOf(existing?.notes.orEmpty()) }
 
+    // 今回選んだ新しい画像(保存するまでラケットには反映しない)
+    var newImageFile by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var imageError by rememberSaveable { mutableStateOf(false) }
+
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching { onPickImage(uri) }
+                    .onSuccess {
+                        newImageFile = it
+                        imageError = false
+                    }
+                    .onFailure { imageError = true }
+            }
+        }
+    }
+
+    // 最近使った順のラケット一覧(画像だけ登録されているものも含む)
+    val knownRackets = (allJobs.map { it.racket } + racketImages.keys)
+        .filter { it.isNotBlank() }
+        .distinct()
 
     val canSave = racket.isNotBlank() && mainString.isNotBlank()
 
@@ -114,14 +151,54 @@ fun EditScreen(
                 )
             }
 
+            SectionTitle("ラケット")
+            if (knownRackets.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(knownRackets) { name ->
+                        RacketOption(
+                            name = name,
+                            imageFile = racketImages[name],
+                            selected = name == racket.trim(),
+                            onClick = {
+                                racket = name
+                                newImageFile = null
+                            },
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = racket,
                 onValueChange = { racket = it },
-                label = { Text("ラケット *") },
+                label = {
+                    Text(if (knownRackets.isEmpty()) "ラケット名 *" else "ラケット名 *(新しいラケットは入力)")
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Suggestions(allJobs.map { it.racket }, current = racket) { racket = it }
+            if (racket.isNotBlank()) {
+                val currentImage = newImageFile ?: racketImages[racket.trim()]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RacketThumb(name = racket, imageFile = currentImage, size = 56.dp)
+                    OutlinedButton(onClick = {
+                        imagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }) {
+                        Text(if (currentImage == null) "画像を設定" else "画像を変更")
+                    }
+                }
+                if (imageError) {
+                    Text(
+                        "画像を読み込めませんでした。別の画像を選んでください。",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
 
             SectionTitle("メイン(縦)")
             OutlinedTextField(
@@ -252,7 +329,8 @@ fun EditScreen(
                             rating = rating,
                             notes = notes.trim(),
                             endDate = endDate,
-                        )
+                        ),
+                        newImageFile,
                     )
                 },
                 enabled = canSave,
@@ -277,6 +355,32 @@ fun EditScreen(
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("キャンセル") }
             },
+        )
+    }
+}
+
+@Composable
+private fun RacketOption(
+    name: String,
+    imageFile: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(76.dp)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        RacketThumb(name = name, imageFile = imageFile, size = 64.dp, selected = selected)
+        Text(
+            name,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
     }
 }

@@ -45,10 +45,12 @@ private sealed interface Screen {
 private fun App(vm: JobsViewModel = viewModel()) {
     var screen by remember { mutableStateOf<Screen>(Screen.List) }
     val jobs by vm.jobs.collectAsStateWithLifecycle()
+    val racketImages by vm.racketImages.collectAsStateWithLifecycle()
 
     when (val s = screen) {
         Screen.List -> ListScreen(
             jobs = jobs,
+            racketImages = racketImages,
             vm = vm,
             onAdd = { screen = Screen.Edit(null) },
             onOpen = { screen = Screen.Edit(it.id) },
@@ -62,8 +64,10 @@ private fun App(vm: JobsViewModel = viewModel()) {
                 // 新規作成時は直近の記録を下書きとして引き継ぐ
                 template = if (s.id == null) jobs.firstOrNull() else null,
                 allJobs = jobs,
-                onSave = {
-                    vm.save(it)
+                racketImages = racketImages,
+                onPickImage = { uri -> vm.importImage(uri) },
+                onSave = { job, newImage ->
+                    vm.save(job, newImage)
                     screen = Screen.List
                 },
                 onDelete = {
