@@ -7,7 +7,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# ワークフローに渡す権限は読み取りのみ
+# 基本は読み取りのみ。Release の作成に必要な書き込み権限はジョブ側で付ける
 permissions:
   contents: read
 
@@ -19,6 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       # このリポジトリは SHA-256 形式のため、actions/checkout ではなく git clone で取得する
       # (git clone は形式を自動判別する)
@@ -57,8 +59,8 @@ jobs:
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: release
+          KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew --no-daemon assembleRelease
 
@@ -71,6 +73,22 @@ jobs:
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
+
+      # main の署名付きビルドは Releases に APK を公開する(Obtainium などで更新を受け取れる)
+      - name: Publish release
+        if: steps.signing.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('app/build/outputs/apk/release/output-metadata.json'))['elements'][0]['versionName'])")
+          APK="gut-records-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          MESSAGE=$(git log -1 --format=%s)
+          gh release create "v$VERSION" "$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ガット記録 $VERSION" \
+            --notes "$MESSAGE"
 
       - uses: actions/upload-artifact@v4
         with:
